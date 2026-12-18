@@ -1,0 +1,79 @@
+
+name: ASCEND - GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare ASCEND
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p _site
+
+          HTML=$(find . -type f -iname "*.html" \
+            ! -path "./_site/*" | head -n 1)
+
+          if [ -z "$HTML" ]; then
+            ZIP=$(find . -maxdepth 3 -type f \
+              -iname "*.zip" | head -n 1)
+
+            if [ -z "$ZIP" ]; then
+              echo "ERROR: No HTML or ZIP file found."
+              exit 1
+            fi
+
+            mkdir -p extracted
+            unzip -o "$ZIP" -d extracted
+
+            HTML=$(find extracted -type f \
+              -iname "*.html" | head -n 1)
+          fi
+
+          if [ -z "$HTML" ]; then
+            echo "ERROR: No HTML file found in project."
+            exit 1
+          fi
+
+          echo "ASCEND HTML found: $HTML"
+
+          cp "$HTML" _site/index.html
+          touch _site/.nojekyll
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload ASCEND
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy ASCEND
+        id: deployment
+        uses: actions/deploy-pages@v4
+        
