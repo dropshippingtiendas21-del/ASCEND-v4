@@ -1,0 +1,142 @@
+name: ASCEND - Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compile ASCEND APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Importante: no instalar el paquete obsoleto "tools".
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Install Android platform
+        run: |
+          sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Prepare ASCEND HTML
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p www
+
+          ZIP_FILE=$(find . -type f \
+            -name "ASCEND_EVOLUCION_ADITIVA_COMPLETA.zip" \
+            -not -path "./.git/*" \
+            -print -quit)
+
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Archivo ZIP encontrado: $ZIP_FILE"
+
+            mkdir -p /tmp/ascend_source
+
+            unzip -o "$ZIP_FILE" \
+              -d /tmp/ascend_source
+
+            HTML_FILE=$(find /tmp/ascend_source \
+              -type f \
+              -iname "ASCEND_EVOLUCION_ADITIVA_COMPLETA.html" \
+              -print -quit)
+          else
+            HTML_FILE=$(find . -type f \
+              -iname "ASCEND_EVOLUCION_ADITIVA_COMPLETA.html" \
+              -not -path "./.git/*" \
+              -print -quit)
+          fi
+
+          if [ -z "$HTML_FILE" ]; then
+            echo "ERROR: No se encontró el HTML de ASCEND."
+            exit 1
+          fi
+
+          cp "$HTML_FILE" www/index.html
+
+          echo "ASCEND HTML preparado:"
+          ls -lh www/index.html
+
+      - name: Initialize Capacitor
+        shell: bash
+        run: |
+          set -e
+
+          if [ ! -f package.json ]; then
+            npm init -y
+          fi
+
+          npm install --no-audit --no-fund \
+            @capacitor/core@7 \
+            @capacitor/android@7
+
+          npm install --save-dev --no-audit --no-fund \
+            @capacitor/cli@7
+
+          npx cap init ASCEND com.ascend.app --web-dir=www
+
+          npx cap add android
+
+          npx cap sync android
+
+      - name: Build ASCEND APK
+        shell: bash
+        run: |
+          set -e
+
+          cd android
+
+          chmod +x gradlew
+
+          ./gradlew \
+            --no-daemon \
+            assembleDebug \
+            --stacktrace
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK no generado."
+            exit 1
+          fi
+
+          echo "APK generado correctamente:"
+          ls -lh "$APK"
+
+      - name: Upload ASCEND APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ASCEND-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+          
